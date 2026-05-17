@@ -1,0 +1,16 @@
+{
+  "_comment": "history: sent as CIDLOG: lines to every client on connect. live: emitted as CID: lines after connecting; delay is seconds after the previous live event.",
+
+  "history": [
+    { "date": "04242026", "time": "0912", "number": "5551234567", "name": "JOHN DOE" },
+    { "date": "04252026", "time": "1347", "number": "8005551212", "name": "TELEMARKETER" },
+    { "date": "04262026", "time": "1603", "number": "5559876543", "name": "JANE SMITH" },
+    { "date": "04272026", "time": "0831", "number": "5554445555", "name": "BOB JONES" }
+  ],
+
+  "live": [
+    { "delay": 10, "number": "5552223333", "name": "ALICE BROWN" },
+    { "delay": 15, "number": "8001234567", "name": "UNKNOWN CALLER" },
+    { "delay": 20, "number": "5551112222", "name": "CHARLIE DAVIS" }
+  ]
+}

@@ -1,0 +1,1144 @@
+#cloud-config
+
+hostname: mayo
+
+timezone: America/Chicago  # change to your timezone
+
+ssh_pwauth: true
+
+chpasswd:
+  list: |
+    pi:raspberry  # change this
+  expire: false
+
+users:
+  - name: pi
+    groups:
+      - sudo
+      - dialout
+    sudo: ALL=(ALL) NOPASSWD:ALL
+    shell: /bin/bash
+    lock_passwd: false
+
+package_update: true
+
+packages:
+  - ncid
+  - python3-pip
+  - python3-serial
+  - python3-numpy
+  - python3-usb
+  - libusb-1.0-0
+  - libportaudio2
+
+write_files:
+  - path: /etc/udev/rules.d/99-mayo.rules
+    owner: root:root
+    permissions: '0644'
+    content: |
+      # Modem serial port — creates /dev/mayo-modem symlink
+      SUBSYSTEM=="tty", SUBSYSTEMS=="usb", KERNEL=="ttyACM*", SYMLINK+="mayo-modem"
+      SUBSYSTEM=="tty", SUBSYSTEMS=="usb", KERNEL=="ttyUSB*", SYMLINK+="mayo-modem"
+      # ACT LED — allow pi user to control without sudo
+      SUBSYSTEM=="leds", KERNEL=="ACT", ACTION=="add", \
+        RUN+="/bin/chmod a+w /sys/class/leds/ACT/brightness /sys/class/leds/ACT/trigger"
+
+  - path: /etc/ncid/ncidd.conf
+    owner: root:root
+    permissions: '0644'
+    content: |
+      set ttyport = /dev/mayo-modem
+      set LineIDS = 1
+
+  - path: /home/pi/mayo/usb_modems.py
+    owner: pi:pi
+    permissions: '0755'
+    content: |
+      #!/usr/bin/env python3
+      """
+      Enumerate USB voice/POTS modems and surface device info from USB descriptors.
+
+      Requirements:
+          pip install pyusb
+          System libusb: brew install libusb  /  apt install libusb-1.0-0  /  winget install libusb
+
+      On Linux you may need root or a udev rule:
+          SUBSYSTEM=="usb", ATTRS{idVendor}=="XXXX", MODE="0664", GROUP="plugdev"
+      """
+
+      import sys
+      import usb.core
+      import usb.util
+
+      # CDC class/subclass codes
+      CLASS_CDC = 0x02
+      SUBCLASS_ACM = 0x02
+      SUBCLASS_TELEPHONE = 0x03
+
+      # CDC functional descriptor type and subtypes
+      CS_INTERFACE = 0x24
+      CDC_HEADER = 0x00
+      CDC_CALL_MGMT = 0x01
+      CDC_ACM = 0x02
+      CDC_UNION = 0x06
+      CDC_COUNTRY_SELECTION = 0x07
+
+      # VIDs of known USB voice modem chipset vendors
+      KNOWN_MODEM_VIDS = {
+          0x0572: "Conexant",
+          0x11C1: "Agere / LSI",
+          0x2478: "PCTEL",
+          0x0BAF: "USRobotics",
+          0x1D09: "Zoom Telephonics",
+          0x0483: "STMicroelectronics",
+          0x04B3: "IBM",
+          0x077B: "Linksys",
+      }
+
+      MODEM_KEYWORDS = {"modem", "voice", "v.90", "v.92", "56k", "pots", "pstn", "fax", "dialup", "dial-up"}
+
+
+      def safe_string(dev, index):
+          if not index:
+              return None
+          try:
+              return usb.util.get_string(dev, index)
+          except usb.core.USBError:
+              return None
+
+
+      def parse_cdc_functional_descriptors(extra):
+          caps = {}
+          data = bytes(extra)
+          i = 0
+          while i < len(data):
+              length = data[i]
+              if length < 3 or i + length > len(data):
+                  break
+              desc_type = data[i + 1]
+              subtype = data[i + 2]
+
+              if desc_type == CS_INTERFACE:
+                  if subtype == CDC_CALL_MGMT and length >= 4:
+                      bm = data[i + 3]
+                      caps["call_management"] = {
+                          "device_handles_call_mgmt": bool(bm & 0x01),
+                          "call_mgmt_over_data_interface": bool(bm & 0x02),
+                      }
+                  elif subtype == CDC_ACM and length >= 4:
+                      bm = data[i + 3]
+                      caps["abstract_control_model"] = {
+                          "comm_feature": bool(bm & 0x01),
+                          "line_coding_and_state": bool(bm & 0x02),
+                          "send_break": bool(bm & 0x04),
+                          "network_connection": bool(bm & 0x08),
+                      }
+                  elif subtype == CDC_UNION and length >= 5:
+                      caps["union"] = {
+                          "control_interface": data[i + 3],
+                          "subordinate_interfaces": list(data[i + 4 : i + length]),
+                      }
+                  elif subtype == CDC_COUNTRY_SELECTION and length >= 4:
+                      n_countries = (length - 4) // 2
+                      codes = []
+                      for j in range(n_countries):
+                          offset = i + 4 + j * 2
+                          if offset + 1 < i + length:
+                              codes.append(int.from_bytes(data[offset : offset + 2], "little"))
+                      caps["country_selection"] = {
+                          "pstn_regulated": True,
+                          "country_codes": codes,
+                      }
+
+              i += max(length, 1)
+
+          return caps
+
+
+      def is_cdc_modem_interface(intf):
+          return intf.bInterfaceClass == CLASS_CDC and intf.bInterfaceSubClass in (
+              SUBCLASS_ACM,
+              SUBCLASS_TELEPHONE,
+          )
+
+
+      def modem_confidence(dev, interfaces, cdc_caps, product_str, manufacturer_str):
+          reasons = []
+
+          if "country_selection" in cdc_caps:
+              reasons.append("PSTN Country Selection descriptor present")
+
+          if dev.idVendor in KNOWN_MODEM_VIDS:
+              reasons.append(f"Known modem chipset vendor ({KNOWN_MODEM_VIDS[dev.idVendor]})")
+
+          combined = " ".join(filter(None, [product_str, manufacturer_str])).lower()
+          matched = [kw for kw in MODEM_KEYWORDS if kw in combined]
+          if matched:
+              reasons.append(f"Product string keywords: {', '.join(matched)}")
+
+          for intf in interfaces:
+              if intf.bInterfaceSubClass == SUBCLASS_TELEPHONE:
+                  reasons.append("CDC Telephone Control Model interface")
+                  break
+
+          return bool(reasons), reasons
+
+
+      def describe_device(dev):
+          product_str = safe_string(dev, dev.iProduct)
+          manufacturer_str = safe_string(dev, dev.iManufacturer)
+
+          interfaces = []
+          cdc_caps = {}
+          config_error = None
+
+          try:
+              for cfg in dev:
+                  for intf in cfg:
+                      if is_cdc_modem_interface(intf):
+                          if intf.extra_descriptors:
+                              caps = parse_cdc_functional_descriptors(intf.extra_descriptors)
+                              cdc_caps.update(caps)
+                          interfaces.append(intf)
+          except usb.core.USBError as e:
+              config_error = str(e)
+
+          is_modem, reasons = modem_confidence(
+              dev, interfaces, cdc_caps, product_str, manufacturer_str
+          )
+
+          port_path = list(dev.port_numbers) if dev.port_numbers else []
+
+          return {
+              "is_voice_modem": is_modem,
+              "confidence_reasons": reasons,
+              "location": {
+                  "bus": dev.bus,
+                  "address": dev.address,
+                  "port_path": port_path,
+              },
+              "ids": {
+                  "vendor": f"0x{dev.idVendor:04x}",
+                  "product": f"0x{dev.idProduct:04x}",
+              },
+              "strings": {
+                  "manufacturer": manufacturer_str,
+                  "product": product_str,
+                  "serial": safe_string(dev, dev.iSerialNumber),
+              },
+              "usb_version": f"{dev.bcdUSB >> 8}.{(dev.bcdUSB >> 4) & 0xF}{dev.bcdUSB & 0xF}",
+              "cdc_capabilities": cdc_caps,
+              "config_error": config_error,
+          }
+
+
+      def find_usb_voice_modems():
+          try:
+              all_devices = list(usb.core.find(find_all=True))
+          except usb.core.NoBackendError:
+              print("Error: libusb not found.", file=sys.stderr)
+              print("  macOS  : brew install libusb", file=sys.stderr)
+              print("  Linux  : apt install libusb-1.0-0", file=sys.stderr)
+              print("  Windows: winget install libusb", file=sys.stderr)
+              sys.exit(1)
+
+          results = []
+          for dev in all_devices:
+              has_cdc_modem_intf = False
+              try:
+                  for cfg in dev:
+                      for intf in cfg:
+                          if is_cdc_modem_interface(intf):
+                              has_cdc_modem_intf = True
+                              break
+                      if has_cdc_modem_intf:
+                          break
+              except usb.core.USBError:
+                  pass
+
+              vid_known = dev.idVendor in KNOWN_MODEM_VIDS
+
+              if has_cdc_modem_intf or vid_known:
+                  info = describe_device(dev)
+                  if info["is_voice_modem"]:
+                      results.append(info)
+
+          return results
+
+
+      def print_device(info):
+          loc = info["location"]
+          port_path = " -> ".join(str(p) for p in loc["port_path"]) or "unknown"
+          print(f"Bus {loc['bus']:03d}  Address {loc['address']:03d}  Port path: {port_path}")
+
+          s = info["strings"]
+          mfr = s["manufacturer"] or "(no manufacturer string)"
+          prod = s["product"] or "(no product string)"
+          print(f"  Make / Model  : {mfr} -- {prod}")
+          print(f"  VID : PID     : {info['ids']['vendor']} : {info['ids']['product']}")
+          if s["serial"]:
+              print(f"  Serial        : {s['serial']}")
+          print(f"  USB version   : {info['usb_version']}")
+
+          print(f"  Detected by   :")
+          for reason in info["confidence_reasons"]:
+              print(f"    * {reason}")
+
+          caps = info["cdc_capabilities"]
+          if caps:
+              print("  CDC Capabilities:")
+              if "country_selection" in caps:
+                  cs = caps["country_selection"]
+                  codes = ", ".join(f"0x{c:04x}" for c in cs["country_codes"]) or "none listed"
+                  print(f"    PSTN country codes : {codes}")
+              if "abstract_control_model" in caps:
+                  acm = caps["abstract_control_model"]
+                  active = [k for k, v in acm.items() if v]
+                  print(f"    ACM flags          : {', '.join(active) if active else 'none'}")
+              if "call_management" in caps:
+                  cm = caps["call_management"]
+                  active = [k for k, v in cm.items() if v]
+                  print(f"    Call management    : {', '.join(active) if active else 'none'}")
+              if "union" in caps:
+                  u = caps["union"]
+                  print(f"    Union              : control={u['control_interface']}  subordinates={u['subordinate_interfaces']}")
+
+          if info["config_error"]:
+              print(f"  Warning: could not fully read config: {info['config_error']}")
+
+          print()
+
+
+      def main():
+          modems = find_usb_voice_modems()
+          if not modems:
+              print("No USB voice/POTS modems found.")
+              print("(Run as root on Linux if devices are connected but not appearing.)")
+              return
+          print(f"Found {len(modems)} USB voice modem(s):\n")
+          for m in modems:
+              print_device(m)
+
+
+      if __name__ == "__main__":
+          main()
+
+  - path: /home/pi/mayo/caller_id_audio.py
+    owner: pi:pi
+    permissions: '0755'
+    content: |
+      #!/usr/bin/env python3
+      """
+      Generate Bell 202 FSK caller ID audio (MDMF format).
+
+      Produces the signal that arrives at an analog device between the first
+      and second ring: channel seizure + mark signal + FSK-encoded caller ID data.
+
+      Usage:
+          python caller_id_audio.py                       # play through default device
+          python caller_id_audio.py --out caller_id.wav   # save to WAV instead
+          python caller_id_audio.py --list-devices        # show available audio devices
+          python caller_id_audio.py --list-modems         # show detected USB voice modems
+          python caller_id_audio.py --modem 0             # play through detected modem 0
+          python caller_id_audio.py --device 2            # play through sounddevice index 2
+          python caller_id_audio.py --number 2025550199 --name "Bob Okonkwo"
+
+      Requirements:
+          pip install numpy sounddevice
+          pip install pyusb          # only needed for --list-modems / --modem
+          apt install libusb-1.0-0   # Linux
+      """
+
+      import argparse
+      import datetime
+      import os
+      import sys
+      import wave
+
+      import numpy as np
+
+      SAMPLE_RATE = 44100
+      BAUD_RATE   = 1200
+      MARK_FREQ   = 1200
+      SPACE_FREQ  = 2200
+      AMPLITUDE   = 0.8
+
+      MDMF            = 0x80
+      PARAM_DATETIME  = 0x01
+      PARAM_NUMBER    = 0x02
+      PARAM_NAME      = 0x07
+
+      DEFAULT_NUMBER = "4155550147"
+      DEFAULT_NAME   = "Alice Sharma"
+
+
+      def build_mdmf(number: str, name: str) -> bytes:
+          now = datetime.datetime.now()
+          dt_bytes   = now.strftime("%m%d%H%M").encode()
+          num_bytes  = "".join(c for c in number if c.isdigit()).encode()
+          name_bytes = name.encode("ascii")
+
+          params = (
+              bytes([PARAM_DATETIME, len(dt_bytes)])   + dt_bytes  +
+              bytes([PARAM_NUMBER,   len(num_bytes)])  + num_bytes +
+              bytes([PARAM_NAME,     len(name_bytes)]) + name_bytes
+          )
+          body     = bytes([MDMF, len(params)]) + params
+          checksum = (-sum(body)) % 256
+          return body + bytes([checksum])
+
+
+      def byte_to_bits(b: int) -> list[int]:
+          return [0] + [(b >> i) & 1 for i in range(8)] + [1]
+
+
+      def fsk(bits: list[int]) -> np.ndarray:
+          n = round(len(bits) * SAMPLE_RATE / BAUD_RATE)
+          freqs = np.zeros(n)
+          for i, bit in enumerate(bits):
+              start = round(i       * SAMPLE_RATE / BAUD_RATE)
+              end   = round((i + 1) * SAMPLE_RATE / BAUD_RATE)
+              freqs[start:end] = MARK_FREQ if bit else SPACE_FREQ
+
+          phase = 2 * np.pi * np.cumsum(freqs) / SAMPLE_RATE
+          return (np.sin(phase) * AMPLITUDE).astype(np.float32)
+
+
+      def silence(ms: int) -> np.ndarray:
+          return np.zeros(int(SAMPLE_RATE * ms / 1000), dtype=np.float32)
+
+
+      def build_signal(number: str, name: str) -> np.ndarray:
+          channel_seizure = [i % 2 for i in range(300)]
+          mark_signal = [1] * 180
+
+          data_bits = []
+          for b in build_mdmf(number, name):
+              data_bits.extend(byte_to_bits(b))
+
+          return np.concatenate([
+              silence(250),
+              fsk(channel_seizure + mark_signal + data_bits),
+              silence(100),
+          ])
+
+
+      def save_wav(samples: np.ndarray, path: str):
+          int16 = (samples * 32767).astype(np.int16)
+          with wave.open(path, "w") as f:
+              f.setnchannels(1)
+              f.setsampwidth(2)
+              f.setframerate(SAMPLE_RATE)
+              f.writeframes(int16.tobytes())
+          duration = len(int16) / SAMPLE_RATE
+          print(f"Saved {duration:.2f}s to {path}")
+
+
+      def play(samples: np.ndarray, device=None):
+          try:
+              import sounddevice as sd
+          except ImportError:
+              print("sounddevice not installed -- use --out to save a WAV instead.")
+              print("  pip install sounddevice")
+              sys.exit(1)
+
+          duration = len(samples) / SAMPLE_RATE
+          print(f"Playing {duration:.2f}s of Bell 202 FSK caller ID audio...")
+          sd.play(samples, samplerate=SAMPLE_RATE, device=device, blocking=True)
+
+
+      def list_devices():
+          try:
+              import sounddevice as sd
+              print(sd.query_devices())
+          except ImportError:
+              print("pip install sounddevice")
+
+
+      def _load_usb_modems():
+          try:
+              sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+              from usb_modems import find_usb_voice_modems
+              return find_usb_voice_modems()
+          except ImportError as e:
+              print(f"Could not load usb_modems.py: {e}", file=sys.stderr)
+              print("Make sure pyusb is installed: pip install pyusb", file=sys.stderr)
+              sys.exit(1)
+
+
+      def _match_audio_device(modem_info) -> int | None:
+          try:
+              import sounddevice as sd
+          except ImportError:
+              return None
+
+          product = (modem_info["strings"]["product"] or "").lower()
+          manufacturer = (modem_info["strings"]["manufacturer"] or "").lower()
+          candidate_words = set((product + " " + manufacturer).split()) - {"", "usb"}
+
+          best_idx, best_score = None, 0
+          for i, dev in enumerate(sd.query_devices()):
+              if dev["max_output_channels"] < 1:
+                  continue
+              dev_name = dev["name"].lower()
+              score = sum(1 for w in candidate_words if w in dev_name)
+              if score > best_score:
+                  best_score, best_idx = score, i
+
+          return best_idx if best_score > 0 else None
+
+
+      def list_modems():
+          try:
+              import sounddevice as sd
+              audio_devices = sd.query_devices()
+          except ImportError:
+              audio_devices = []
+
+          modems = _load_usb_modems()
+          if not modems:
+              print("No USB voice modems detected.")
+              print("(On Linux, try running as root if devices are connected.)")
+              return
+
+          for i, m in enumerate(modems):
+              s = m["strings"]
+              name = s["product"] or "(unknown product)"
+              mfr  = s["manufacturer"] or "(unknown manufacturer)"
+              vid, pid = m["ids"]["vendor"], m["ids"]["product"]
+              audio_idx = _match_audio_device(m)
+
+              print(f"[{i}] {mfr} -- {name}  ({vid}:{pid})")
+              print(f"     USB: bus {m['location']['bus']}, address {m['location']['address']}")
+              if audio_idx is not None:
+                  print(f"     Audio device [{audio_idx}]: {audio_devices[audio_idx]['name']}")
+              else:
+                  print("     Audio device: not matched (use --device to specify manually)")
+              for reason in m["confidence_reasons"]:
+                  print(f"     * {reason}")
+              print()
+
+
+      def _resolve_device(modem_idx: int) -> int | None:
+          modems = _load_usb_modems()
+          if modem_idx >= len(modems):
+              print(f"Modem index {modem_idx} out of range ({len(modems)} found).", file=sys.stderr)
+              sys.exit(1)
+          modem = modems[modem_idx]
+          audio_idx = _match_audio_device(modem)
+          if audio_idx is None:
+              s = modem["strings"]
+              print(
+                  f"Could not match modem '{s['product']}' to an audio device.\n"
+                  "Use --list-devices and --device to select manually.",
+                  file=sys.stderr,
+              )
+              sys.exit(1)
+          return audio_idx
+
+
+      def main():
+          p = argparse.ArgumentParser(description="Generate Bell 202 FSK caller ID audio")
+          p.add_argument("--number",       default=DEFAULT_NUMBER, help="Phone number to encode")
+          p.add_argument("--name",         default=DEFAULT_NAME,   help="Caller name to encode")
+          p.add_argument("--out",          metavar="FILE",          help="Save to WAV file instead of playing")
+          p.add_argument("--list-devices", action="store_true",     help="List sounddevice audio output devices and exit")
+          p.add_argument("--list-modems",  action="store_true",     help="List detected USB voice modems and exit")
+
+          device_group = p.add_mutually_exclusive_group()
+          device_group.add_argument("--modem",  type=int, metavar="N", help="Use detected USB voice modem N (see --list-modems)")
+          device_group.add_argument("--device", type=int, metavar="N", help="Use sounddevice output device N (see --list-devices)")
+
+          args = p.parse_args()
+
+          if args.list_devices:
+              list_devices()
+              return
+
+          if args.list_modems:
+              list_modems()
+              return
+
+          device_idx = args.device
+          if args.modem is not None:
+              device_idx = _resolve_device(args.modem)
+              print(f"Using audio device [{device_idx}] for modem {args.modem}", file=sys.stderr)
+
+          now = datetime.datetime.now()
+          print(f"Caller ID: {args.name}  {args.number}  {now.strftime('%m/%d %H:%M')}", file=sys.stderr)
+
+          signal = build_signal(args.number, args.name)
+
+          if args.out:
+              save_wav(signal, args.out)
+          else:
+              play(signal, device=device_idx)
+
+
+      if __name__ == "__main__":
+          main()
+
+  - path: /home/pi/mayo/decode_caller_id.py
+    owner: pi:pi
+    permissions: '0755'
+    content: |
+      #!/usr/bin/env python3
+      """
+      Decode caller ID from a USB voice modem connected to a live POTS line.
+
+      Sends AT+VCID=1 to enable the modem's built-in FSK decoder, then listens
+      for unsolicited RING / field=value responses and emits one JSON object per
+      call to stdout. Raw modem traffic is logged to stderr.
+
+      Runs until killed (Ctrl-C).
+
+      Usage:
+          python decode_caller_id.py --port /dev/ttyACM0
+          python decode_caller_id.py --port /dev/mayo-modem
+          python decode_caller_id.py --list-ports
+
+      Requirements:
+          pip install pyserial
+      """
+
+      import argparse
+      import datetime
+      import json
+      import sys
+      import time
+
+      import serial
+      import serial.tools.list_ports
+
+      VCID_CANDIDATES = ["AT+VCID=1", "AT#CID=1", "AT+CID=1"]
+
+      FIELD_MAP = {
+          "NMBR":   "number",
+          "NUMBER": "number",
+          "NDID":   "number",
+          "NAME":   "name",
+          "DATE":   "date",
+          "TIME":   "time",
+          "MESG":   "raw",
+          "MSG":    "raw",
+      }
+
+
+      def _send(ser: serial.Serial, cmd: str, wait: float = 0.4) -> str:
+          ser.reset_input_buffer()
+          ser.write((cmd + "\r").encode())
+          time.sleep(wait)
+          return ser.read_all().decode("ascii", errors="replace").strip()
+
+
+      def _init(ser: serial.Serial):
+          print("Initializing modem...", file=sys.stderr)
+
+          for cmd, wait in [("ATZ", 1.2), ("ATE0", 0.3), ("ATS0=0", 0.3)]:
+              resp = _send(ser, cmd, wait)
+              print(f"  {cmd} -> {resp!r}", file=sys.stderr)
+
+          for cmd in VCID_CANDIDATES:
+              resp = _send(ser, cmd, 0.3)
+              print(f"  {cmd} -> {resp!r}", file=sys.stderr)
+              if "OK" in resp:
+                  break
+          else:
+              print(
+                  "Warning: no AT+VCID command succeeded -- "
+                  "caller ID may not be reported by this modem.",
+                  file=sys.stderr,
+              )
+
+
+      def _emit(fields: dict):
+          out: dict = {"timestamp": datetime.datetime.now().isoformat(timespec="seconds")}
+          for raw_key, value in fields.items():
+              key = FIELD_MAP.get(raw_key.upper(), raw_key.lower())
+              out[key] = value
+          print(json.dumps(out), flush=True)
+
+
+      def _listen(ser: serial.Serial):
+          print("Listening for incoming calls (Ctrl-C to quit)...\n", file=sys.stderr)
+          pending: dict = {}
+
+          while True:
+              raw = ser.readline()
+              if not raw:
+                  continue
+
+              line = raw.decode("ascii", errors="replace").strip()
+              if not line:
+                  continue
+
+              print(f"< {line}", file=sys.stderr)
+
+              if line == "RING":
+                  if pending:
+                      _emit(pending)
+                      pending = {}
+              elif line in ("NO CARRIER", "NO DIALTONE", "BUSY", "NO ANSWER"):
+                  pending = {}
+              elif "=" in line:
+                  key, _, value = line.partition("=")
+                  pending[key.strip().upper()] = value.strip()
+
+
+      def _list_ports():
+          ports = sorted(serial.tools.list_ports.comports())
+          if not ports:
+              print("No serial ports found.")
+              return
+          for p in ports:
+              print(f"{p.device:25s}  {p.description}")
+
+
+      def main():
+          p = argparse.ArgumentParser(
+              description="Decode caller ID from a USB voice modem on a POTS line"
+          )
+          p.add_argument("--port",       help="Serial port (e.g. /dev/ttyACM0, /dev/mayo-modem)")
+          p.add_argument("--baud",       type=int, default=115200, help="Baud rate (default: 115200)")
+          p.add_argument("--list-ports", action="store_true", help="List serial ports and exit")
+          args = p.parse_args()
+
+          if args.list_ports:
+              _list_ports()
+              return
+
+          if not args.port:
+              p.error("--port is required (or use --list-ports to see options)")
+
+          print(f"Opening {args.port} at {args.baud} baud...", file=sys.stderr)
+          try:
+              ser = serial.Serial(
+                  port=args.port,
+                  baudrate=args.baud,
+                  bytesize=serial.EIGHTBITS,
+                  parity=serial.PARITY_NONE,
+                  stopbits=serial.STOPBITS_ONE,
+                  timeout=1,
+                  rtscts=False,
+                  dsrdtr=False,
+              )
+          except serial.SerialException as e:
+              print(f"Could not open {args.port}: {e}", file=sys.stderr)
+              sys.exit(1)
+
+          try:
+              _init(ser)
+              _listen(ser)
+          except KeyboardInterrupt:
+              print("\nStopped.", file=sys.stderr)
+          finally:
+              ser.close()
+
+
+      if __name__ == "__main__":
+          main()
+
+  - path: /home/pi/mayo/morse_led.py
+    owner: pi:pi
+    permissions: '0755'
+    content: |
+      #!/usr/bin/env python3
+      """
+      Blink the Raspberry Pi ACT LED in Morse code.
+      Restores the original LED trigger on exit.
+
+      Usage:
+          python morse_led.py              # blinks "SUCCESS"
+          python morse_led.py "SOS"
+          python morse_led.py --dit 0.15   # slower
+
+      The ACT LED udev rule in /etc/udev/rules.d/99-mayo.rules allows
+      the pi user to control the LED without sudo.
+      """
+
+      import argparse
+      import sys
+      import time
+      from pathlib import Path
+
+      LED = Path("/sys/class/leds/ACT")
+
+      MORSE = {
+          "A": ".-",   "B": "-...", "C": "-.-.", "D": "-..",
+          "E": ".",    "F": "..-.", "G": "--.",  "H": "....",
+          "I": "..",   "J": ".---", "K": "-.-",  "L": ".-..",
+          "M": "--",   "N": "-.",   "O": "---",  "P": ".--.",
+          "Q": "--.-", "R": ".-.",  "S": "...",  "T": "-",
+          "U": "..-",  "V": "...-", "W": ".--",  "X": "-..-",
+          "Y": "-.--", "Z": "--..",
+          "0": "-----", "1": ".----", "2": "..---", "3": "...--",
+          "4": "....-", "5": ".....", "6": "-....", "7": "--...",
+          "8": "---..", "9": "----.",
+      }
+
+
+      def _write(path: Path, value: str):
+          try:
+              path.write_text(value)
+          except OSError as e:
+              print(f"Cannot write {path}: {e}", file=sys.stderr)
+              print("Try running with sudo, or check that the udev rule is active.", file=sys.stderr)
+              sys.exit(1)
+
+
+      def _current_trigger() -> str:
+          text = (LED / "trigger").read_text()
+          for word in text.split():
+              if word.startswith("[") and word.endswith("]"):
+                  return word[1:-1]
+          return "mmc0"
+
+
+      class LED_Controller:
+          def __init__(self, dit: float):
+              self.dit = dit
+              self._trigger_path = LED / "trigger"
+              self._brightness_path = LED / "brightness"
+
+          def on(self):
+              _write(self._brightness_path, "1")
+
+          def off(self):
+              _write(self._brightness_path, "0")
+
+          def _dit(self):
+              self.on()
+              time.sleep(self.dit)
+              self.off()
+              time.sleep(self.dit)
+
+          def _dah(self):
+              self.on()
+              time.sleep(3 * self.dit)
+              self.off()
+              time.sleep(self.dit)
+
+          def _letter_gap(self):
+              time.sleep(2 * self.dit)
+
+          def _word_gap(self):
+              time.sleep(6 * self.dit)
+
+          def send(self, text: str):
+              words = text.upper().split()
+              for wi, word in enumerate(words):
+                  for li, ch in enumerate(word):
+                      code = MORSE.get(ch)
+                      if code is None:
+                          continue
+                      for symbol in code:
+                          if symbol == ".":
+                              self._dit()
+                          elif symbol == "-":
+                              self._dah()
+                      if li < len(word) - 1:
+                          self._letter_gap()
+                  if wi < len(words) - 1:
+                      self._word_gap()
+
+          def __enter__(self):
+              if not LED.exists():
+                  print("ACT LED not found -- is this a Raspberry Pi?", file=sys.stderr)
+                  sys.exit(1)
+              self._original_trigger = _current_trigger()
+              _write(self._trigger_path, "none")
+              self.off()
+              return self
+
+          def __exit__(self, *_):
+              self.off()
+              _write(self._trigger_path, self._original_trigger)
+
+
+      def main():
+          p = argparse.ArgumentParser(description="Blink the Pi ACT LED in Morse code")
+          p.add_argument("text", nargs="?", default="SUCCESS", help="Text to transmit (default: SUCCESS)")
+          p.add_argument("--dit", type=float, default=0.1, help="Dit duration in seconds (default: 0.1)")
+          args = p.parse_args()
+
+          with LED_Controller(args.dit) as led:
+              led.send(args.text)
+
+
+      if __name__ == "__main__":
+          main()
+
+  - path: /home/pi/mayo/blink_ip.py
+    owner: pi:pi
+    permissions: '0755'
+    content: |
+      #!/usr/bin/env python3
+      """
+      Wait for a network IP address and blink it on the ACT LED in Morse code.
+      Each octet is blinked as a separate Morse word, separated by word gaps.
+
+      Usage:
+          python blink_ip.py           # wait for IP, blink once
+          python blink_ip.py --loop    # repeat every 10s until Ctrl-C
+          python blink_ip.py --dit 0.15
+
+      Importable:
+          from blink_ip import wait_for_ip, blink_ip
+      """
+
+      import argparse
+      import os
+      import socket
+      import sys
+      import time
+
+      sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+      from morse_led import LED_Controller
+
+
+      def get_ip() -> str | None:
+          try:
+              s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+              s.connect(("8.8.8.8", 80))
+              ip = s.getsockname()[0]
+              s.close()
+              return ip if not ip.startswith("127.") else None
+          except OSError:
+              return None
+
+
+      def wait_for_ip(interval: float = 2.0) -> str:
+          while True:
+              ip = get_ip()
+              if ip:
+                  return ip
+              time.sleep(interval)
+
+
+      def blink_ip(ip: str, dit: float = 0.1):
+          octets = ip.split(".")
+          with LED_Controller(dit) as led:
+              led.send(" ".join(octets))
+
+
+      def main():
+          p = argparse.ArgumentParser(description="Blink IP address on ACT LED")
+          p.add_argument("--dit",  type=float, default=0.1, help="Dit duration in seconds (default: 0.1)")
+          p.add_argument("--loop", action="store_true",     help="Repeat every 10s until Ctrl-C")
+          args = p.parse_args()
+
+          print("Waiting for IP address...", file=sys.stderr)
+          ip = wait_for_ip()
+          print(f"IP: {ip}", file=sys.stderr)
+
+          try:
+              while True:
+                  blink_ip(ip, args.dit)
+                  if not args.loop:
+                      break
+                  time.sleep(10)
+          except KeyboardInterrupt:
+              pass
+
+
+      if __name__ == "__main__":
+          main()
+
+  - path: /home/pi/mayo/orchestrate.py
+    owner: pi:pi
+    permissions: '0755'
+    content: |
+      #!/usr/bin/env python3
+      """
+      Mayo orchestration daemon.
+
+      Cycle:
+        1. Wait for a network IP address, then blink it on the ACT LED
+        2. Wait for /dev/mayo-modem (USB voice modem via udev symlink)
+        3. Run decode_caller_id.py, watching its stdout for decoded caller ID
+        4. On each decoded call, blink SUCCESS on the ACT LED
+        5. If the modem disappears or the decoder exits, go back to step 2
+
+      Run as a service:
+          systemctl start mayo
+
+      Or manually:
+          python orchestrate.py
+      """
+
+      import json
+      import os
+      import queue
+      import subprocess
+      import sys
+      import threading
+      import time
+      from pathlib import Path
+
+      sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+      from morse_led import LED_Controller
+      from blink_ip import wait_for_ip, blink_ip
+
+      MODEM      = Path("/dev/mayo-modem")
+      SCRIPTS    = Path(__file__).parent
+      DIT        = 0.1
+      POLL_SEC   = 1
+
+
+      def log(msg: str):
+          print(msg, file=sys.stderr, flush=True)
+
+
+      def wait_for_modem():
+          log("Waiting for modem at /dev/mayo-modem...")
+          while not MODEM.exists():
+              time.sleep(POLL_SEC)
+          log("Modem found.")
+
+
+      def blink_success():
+          with LED_Controller(DIT) as led:
+              led.send("SUCCESS")
+
+
+      def _stdout_reader(proc: subprocess.Popen, q: queue.Queue):
+          for line in proc.stdout:
+              q.put(line.strip())
+          q.put(None)
+
+
+      def decoder_loop():
+          log("Starting decoder...")
+          proc = subprocess.Popen(
+              [sys.executable, str(SCRIPTS / "decode_caller_id.py"), "--port", str(MODEM)],
+              stdout=subprocess.PIPE,
+              stderr=sys.stderr,
+              text=True,
+              bufsize=1,
+          )
+
+          q: queue.Queue = queue.Queue()
+          threading.Thread(target=_stdout_reader, args=(proc, q), daemon=True).start()
+
+          log("Decoder running. Listening for calls...")
+
+          while True:
+              try:
+                  line = q.get(timeout=POLL_SEC)
+              except queue.Empty:
+                  if not MODEM.exists():
+                      log("Modem disconnected -- stopping decoder.")
+                      proc.terminate()
+                      proc.wait()
+                      return
+                  continue
+
+              if line is None:
+                  log("Decoder exited.")
+                  proc.wait()
+                  return
+
+              try:
+                  data = json.loads(line)
+              except json.JSONDecodeError:
+                  continue
+
+              if "number" in data:
+                  name   = data.get("name", "")
+                  number = data.get("number", "")
+                  log(f"Caller ID decoded: {name}  {number}")
+                  blink_success()
+
+
+      def main():
+          log("Mayo starting up.")
+
+          ip = wait_for_ip()
+          log(f"IP address: {ip}")
+          blink_ip(ip, DIT)
+
+          while True:
+              wait_for_modem()
+              decoder_loop()
+              time.sleep(2)
+
+
+      if __name__ == "__main__":
+          try:
+              main()
+          except KeyboardInterrupt:
+              log("\nStopped.")
+
+  - path: /etc/systemd/system/mayo.service
+    owner: root:root
+    permissions: '0644'
+    content: |
+      [Unit]
+      Description=Mayo caller ID orchestration
+      After=network.target
+
+      [Service]
+      ExecStart=/usr/bin/python3 /home/pi/mayo/orchestrate.py
+      User=pi
+      Restart=always
+      RestartSec=5
+      StandardOutput=null
+      StandardError=journal
+
+      [Install]
+      WantedBy=multi-user.target
+
+  - path: /usr/local/bin/mayo-setup
+    permissions: '0755'
+    content: |
+      #!/bin/bash
+      set -e
+
+      LED=/sys/class/leds/ACT
+      DOT=0.15
+      DASH=0.45
+      GAP=0.15
+      LETTER=0.45
+
+      led_on()  { echo 1 > $LED/brightness; }
+      led_off() { echo 0 > $LED/brightness; }
+
+      dot()       { led_on; sleep $DOT;  led_off; sleep $GAP; }
+      dash()      { led_on; sleep $DASH; led_off; sleep $GAP; }
+      letter_gap(){ sleep $LETTER; }
+
+      blink_sos() {
+        while true; do
+          dot; dot; dot; letter_gap
+          dash; dash; dash; letter_gap
+          dot; dot; dot
+          sleep 2
+        done
+      }
+
+      blink_success() {
+        for i in 1 2 3; do
+          led_on; sleep 0.3; led_off; sleep 0.3
+        done
+        led_on
+      }
+
+      echo none > $LED/trigger
+
+      udevadm control --reload-rules
+      udevadm trigger
+      for i in $(seq 1 15); do
+        [ -e /dev/mayo-modem ] && break
+        sleep 1
+      done
+      [ -e /dev/mayo-modem ] || { blink_sos; exit 1; }
+
+      systemctl enable ncidd && systemctl start ncidd || { blink_sos; exit 1; }
+
+      blink_success
+
+runcmd:
+  - pip3 install --break-system-packages sounddevice
+  - chown -R pi:pi /home/pi/mayo
+  - systemctl enable mayo
+  - /usr/local/bin/mayo-setup

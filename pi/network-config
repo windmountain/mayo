@@ -1,0 +1,8 @@
+version: 2
+wifis:
+  wlan0:
+    dhcp4: true
+    optional: true
+    access-points:
+      "Your Network Name":  # replace with your WiFi SSID
+        password: "your-wifi-password"
