@@ -9,13 +9,13 @@ if [ ! -d "$BOOT" ]; then
 fi
 
 echo "Copying cloud-init config..." >&2
-cp pi/user-data         "$BOOT/user-data"
-cp pi/network-config    "$BOOT/network-config"
-touch                   "$BOOT/meta-data"
+cp cloud-init/user-data      "$BOOT/user-data"
+cp cloud-init/network-config "$BOOT/network-config"
+touch                        "$BOOT/meta-data"
 
 echo "Copying Python scripts..." >&2
 mkdir -p "$BOOT/mayo"
-cp *.py  "$BOOT/mayo/"
+cp app/*.py "$BOOT/mayo/"
 
 echo "Ejecting..." >&2
 diskutil eject "$BOOT"

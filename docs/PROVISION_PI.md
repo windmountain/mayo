@@ -38,7 +38,7 @@ After flashing, the boot partition mounts automatically at `/Volumes/system-boot
 Run the provisioning script from the Mayo directory:
 
 ```bash
-bash provision_pi.sh
+bash pi/provision_pi.sh
 ```
 
 This copies the cloud-init config, sounddevice wheel, and Python scripts to the
