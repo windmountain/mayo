@@ -47,7 +47,7 @@ def safe_string(dev, index):
         return None
     try:
         return usb.util.get_string(dev, index)
-    except usb.core.USBError:
+    except (usb.core.USBError, ValueError):
         return None
 
 

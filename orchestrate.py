@@ -3,11 +3,10 @@
 Mayo orchestration daemon.
 
 Cycle:
-  1. Wait for a network IP address, then blink it on the ACT LED
+  1. Wait for a network IP address, then blink it continuously on the ACT LED
   2. Wait for /dev/mayo-modem (USB voice modem via udev symlink)
   3. Run decode_caller_id.py, watching its stdout for decoded caller ID
-  4. On each decoded call, blink SUCCESS on the ACT LED
-  5. If the modem disappears or the decoder exits, go back to step 2
+  4. If the modem disappears or the decoder exits, go back to step 2
 
 Run as a service:
     systemctl start mayo
@@ -26,13 +25,11 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from morse_led import LED_Controller
 from blink_ip import wait_for_ip, blink_ip
 
-MODEM      = Path("/dev/mayo-modem")
-SCRIPTS    = Path(__file__).parent
-DIT        = 0.1
-POLL_SEC   = 1
+MODEM    = Path("/dev/mayo-modem")
+SCRIPTS  = Path(__file__).parent
+POLL_SEC = 1
 
 
 def log(msg: str):
@@ -45,10 +42,6 @@ def wait_for_modem():
         time.sleep(POLL_SEC)
     log("Modem found.")
 
-
-def blink_success():
-    with LED_Controller(DIT) as led:
-        led.send("SUCCESS")
 
 
 def _stdout_reader(proc: subprocess.Popen, q: queue.Queue):
@@ -101,7 +94,15 @@ def decoder_loop():
             name   = data.get("name", "")
             number = data.get("number", "")
             log(f"Caller ID decoded: {name}  {number}")
-            blink_success()
+
+
+def _ip_blink_loop(ip: str):
+    while True:
+        try:
+            blink_ip(ip)
+        except OSError as e:
+            log(f"LED blink failed: {e}")
+        time.sleep(10)
 
 
 def main():
@@ -109,7 +110,8 @@ def main():
 
     ip = wait_for_ip()
     log(f"IP address: {ip}")
-    blink_ip(ip, DIT)
+
+    threading.Thread(target=_ip_blink_loop, args=(ip,), daemon=True).start()
 
     while True:
         wait_for_modem()

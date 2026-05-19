@@ -33,25 +33,51 @@ def get_ip() -> str | None:
         return None
 
 
-def wait_for_ip(interval: float = 2.0) -> str:
+def wait_for_ip(interval: float = 2.0, timeout: float = None) -> str | None:
+    deadline = time.time() + timeout if timeout is not None else None
     while True:
         ip = get_ip()
         if ip:
             return ip
+        if deadline is not None and time.time() >= deadline:
+            return None
         time.sleep(interval)
 
 
-def blink_ip(ip: str, dit: float = 0.1):
-    # Pass octets as space-separated words so LED_Controller puts word gaps between them
-    octets = ip.split(".")
-    with LED_Controller(dit) as led:
-        led.send(" ".join(octets))
+def blink_ip(ip: str):
+    BLINK_ON       = 0.5
+    BLINK_OFF      = 0.5
+    DIGIT_GAP      = 2.0
+    OCTET_GAP      = 5.0
+    PREAMBLE_SEC   = 3.0
+    PREAMBLE_RATE  = 0.1
+    octets = [[int(ch) for ch in octet] for octet in ip.split(".")]
+    with LED_Controller() as led:
+        end = time.time() + PREAMBLE_SEC
+        while time.time() < end:
+            led.on()
+            time.sleep(PREAMBLE_RATE)
+            led.off()
+            time.sleep(PREAMBLE_RATE)
+        time.sleep(OCTET_GAP)
+        for oi, digits in enumerate(octets):
+            for di, d in enumerate(digits):
+                count = 10 if d == 0 else d
+                for b in range(count):
+                    led.on()
+                    time.sleep(BLINK_ON)
+                    led.off()
+                    if b < count - 1:
+                        time.sleep(BLINK_OFF)
+                if di < len(digits) - 1:
+                    time.sleep(DIGIT_GAP)
+            if oi < len(octets) - 1:
+                time.sleep(OCTET_GAP)
 
 
 def main():
     p = argparse.ArgumentParser(description="Blink IP address on ACT LED")
-    p.add_argument("--dit",  type=float, default=0.1, help="Dit duration in seconds (default: 0.1)")
-    p.add_argument("--loop", action="store_true",     help="Repeat every 10s until Ctrl-C")
+    p.add_argument("--loop", action="store_true", help="Repeat every 10s until Ctrl-C")
     args = p.parse_args()
 
     print("Waiting for IP address...", file=sys.stderr)
@@ -60,7 +86,7 @@ def main():
 
     try:
         while True:
-            blink_ip(ip, args.dit)
+            blink_ip(ip)
             if not args.loop:
                 break
             time.sleep(10)

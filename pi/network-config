@@ -4,5 +4,5 @@ wifis:
     dhcp4: true
     optional: true
     access-points:
-      "Your Network Name":  # replace with your WiFi SSID
-        password: "your-wifi-password"
+      "my home network":  # replace with your WiFi SSID
+        password: "my home network passsword"
