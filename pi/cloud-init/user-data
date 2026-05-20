@@ -30,5 +30,3 @@ runcmd:
   - chown -R pi:pi /home/pi/mayo
   - cp /boot/firmware/mayo/mayo-test-call /usr/local/bin/mayo-test-call
   - chmod +x /usr/local/bin/mayo-test-call
-  - cp /boot/firmware/mayo/mayo-test-call /usr/local/bin/mayo-test-call
-  - chmod +x /usr/local/bin/mayo-test-call
