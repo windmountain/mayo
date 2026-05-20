@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Mayo provisioning mode — Mode 1.
+Mayo onboarding mode — Mode 1.
 
 Runs when /etc/mayo/wifi.conf is absent. Sets up wlan0 as a WiFi access
 point and serves the credentials form at http://192.168.4.1.
@@ -48,7 +48,7 @@ def run(cmd):
 
 
 def main():
-    log("Mayo: no WiFi credentials found — entering provisioning mode.")
+    log("Mayo: no WiFi credentials found — entering onboarding mode.")
 
     run(f'ip link set {INTERFACE} up')
     run(f'ip addr flush dev {INTERFACE}')
@@ -63,7 +63,7 @@ def main():
 
     log(f"Mayo: AP up — connect to 'Mayo Setup' and visit http://{AP_IP}")
 
-    from provisioning.app import create_app
+    from onboarding.app import create_app
     app = create_app()
     app.run(host='0.0.0.0', port=80, debug=False)
 

@@ -48,4 +48,4 @@ docker run --rm --privileged \
     mayo-builder \
     /src/pi/build/scripts/build_rootfs.sh
 
-echo "Done. Flash mayo.img with Raspberry Pi Imager, then run bash pi/provision_pi.sh." >&2
+echo "Done. Flash mayo.img with Raspberry Pi Imager, then run bash pi/build_and_flash.sh." >&2

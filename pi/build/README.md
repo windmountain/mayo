@@ -18,7 +18,7 @@ This will:
 1. Download the stock Ubuntu 24.04 Pi image into `pi/build/cache/` (cached — only happens once)
 2. Build a Docker builder container
 3. Chroot into the image and install all packages
-4. Write service files, udev rules, and the provisioning app into the image
+4. Write service files, udev rules, and the onboarding app into the image
 5. Output `mayo.img` at the repo root
 
 Takes 10–20 minutes on first run (mostly package downloads). Subsequent runs are faster because the base image is cached.
@@ -36,14 +36,14 @@ Open Raspberry Pi Imager:
 After flashing, the boot partition mounts at `/Volumes/system-boot`. Run:
 
 ```bash
-bash pi/provision_pi.sh
+bash pi/build_and_flash.sh
 ```
 
 This copies the Python scripts and cloud-init config to the boot partition, then ejects the card.
 
-## 4. First boot — provisioning mode
+## 4. First boot — onboarding mode
 
-Insert the card and power on. The Pi boots into provisioning mode:
+Insert the card and power on. The Pi boots into onboarding mode:
 
 1. It broadcasts a WiFi network: **Mayo Setup** / `firsttimesetup`
 2. Connect to that network on your phone or laptop
@@ -68,14 +68,14 @@ Default password: `needtogetridofthis` (set in `pi/cloud-init/user-data` — cha
 If you change `orchestrate.py`, `blink_ip.py`, or other app scripts, you don't need to rebuild the image. Re-flash the same `mayo.img`, then re-run:
 
 ```bash
-bash pi/provision_pi.sh
+bash pi/build_and_flash.sh
 ```
 
 Cloud-init copies the updated scripts from the boot partition on first boot.
 
 ## Rebuilding the image
 
-Rebuild when you change anything that's baked in: package list, service files, udev rules, or the provisioning web app (`pi/provision/`).
+Rebuild when you change anything that's baked in: package list, service files, udev rules, or the onboarding web app (`pi/onboard/`).
 
 ```bash
 bash pi/build/build_image.sh

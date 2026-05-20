@@ -45,7 +45,7 @@ rm -rf /var/lib/apt/lists/*
 
 echo "Writing config files..." >&2
 
-# Mask hostapd and dnsmasq — provision.py manages them directly
+# Mask hostapd and dnsmasq — onboard.py manages them directly
 ln -sf /dev/null "$MNT/etc/systemd/system/hostapd.service"
 ln -sf /dev/null "$MNT/etc/systemd/system/dnsmasq.service"
 
@@ -56,16 +56,16 @@ SUBSYSTEM=="tty", SUBSYSTEMS=="usb", KERNEL=="ttyUSB*", SYMLINK+="mayo-modem"
 SUBSYSTEM=="leds", KERNEL=="ACT", ACTION=="add", RUN+="/bin/chmod a+w /sys/class/leds/ACT/brightness /sys/class/leds/ACT/trigger"
 EOF
 
-# mayo-provision.service (Mode 1 — no wifi.conf)
-cat > "$MNT/etc/systemd/system/mayo-provision.service" << 'EOF'
+# mayo-onboard.service (Mode 1 — no wifi.conf)
+cat > "$MNT/etc/systemd/system/mayo-onboard.service" << 'EOF'
 [Unit]
-Description=Mayo WiFi provisioning
+Description=Mayo WiFi onboarding
 After=network.target
 ConditionPathExists=!/etc/mayo/wifi.conf
 
 [Service]
 Type=simple
-ExecStart=/usr/bin/python3 /home/pi/mayo/provision.py
+ExecStart=/usr/bin/python3 /home/pi/mayo/onboard.py
 User=root
 Restart=on-failure
 RestartSec=5
@@ -99,18 +99,19 @@ EOF
 # Enable both services via symlinks
 WANTS="$MNT/etc/systemd/system/multi-user.target.wants"
 mkdir -p "$WANTS"
-ln -sf /etc/systemd/system/mayo-provision.service "$WANTS/mayo-provision.service"
+ln -sf /etc/systemd/system/mayo-onboard.service "$WANTS/mayo-onboard.service"
 ln -sf /etc/systemd/system/mayo.service            "$WANTS/mayo.service"
 
 # Create directories
-mkdir -p "$MNT/home/pi/mayo/provisioning/templates"
+mkdir -p "$MNT/home/pi/mayo/onboarding/templates"
 mkdir -p "$MNT/etc/mayo"
 
 echo "Copying app files..." >&2
-cp /src/pi/provision/provision.py              "$MNT/home/pi/mayo/"
-cp /src/pi/provision/__init__.py               "$MNT/home/pi/mayo/provisioning/"
-cp /src/pi/provision/app.py                    "$MNT/home/pi/mayo/provisioning/"
-cp /src/pi/provision/templates/index.html      "$MNT/home/pi/mayo/provisioning/templates/"
-cp /src/pi/provision/templates/saved.html      "$MNT/home/pi/mayo/provisioning/templates/"
+mkdir -p "$MNT/home/pi/mayo/onboarding/templates"
+cp /src/pi/onboard/onboard.py              "$MNT/home/pi/mayo/"
+cp /src/pi/onboard/__init__.py             "$MNT/home/pi/mayo/onboarding/"
+cp /src/pi/onboard/app.py                  "$MNT/home/pi/mayo/onboarding/"
+cp /src/pi/onboard/templates/index.html    "$MNT/home/pi/mayo/onboarding/templates/"
+cp /src/pi/onboard/templates/saved.html    "$MNT/home/pi/mayo/onboarding/templates/"
 
 echo "Image customization complete." >&2

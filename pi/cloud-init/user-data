@@ -9,7 +9,7 @@ ssh_pwauth: true
 chpasswd:
   users:
     - name: pi
-      password: needtogetridofthis
+      password: firstlady
       type: text
   expire: false
 
@@ -28,5 +28,7 @@ runcmd:
   - cp /boot/firmware/mayo/provisioning/*.py /home/pi/mayo/provisioning/ || true
   - cp /boot/firmware/mayo/provisioning/templates/*.html /home/pi/mayo/provisioning/templates/ || true
   - chown -R pi:pi /home/pi/mayo
+  - cp /boot/firmware/mayo/mayo-test-call /usr/local/bin/mayo-test-call
+  - chmod +x /usr/local/bin/mayo-test-call
   - cp /boot/firmware/mayo/mayo-test-call /usr/local/bin/mayo-test-call
   - chmod +x /usr/local/bin/mayo-test-call

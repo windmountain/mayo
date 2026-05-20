@@ -1,0 +1,48 @@
+digraph integration {
+    rankdir=TB
+    node [shape=box, fontname="Helvetica"]
+    edge [fontname="Helvetica", fontsize=10]
+
+    subgraph cluster_mac {
+        label="Mac Mini"
+        style=rounded
+        app     [label="Mayo app"]
+        scripts [label="test scripts"]
+    }
+
+    ht     [label="HT802 ATA\n(FXS ports 1 & 2)"]
+    phone1 [label="phone 1"]
+    phone2 [label="phone 2"]
+    wifi   [label="WiFi network", shape=ellipse]
+
+    subgraph cluster_mayo {
+        label="Mayo box"
+        style=rounded
+
+        splitter1 [label="RJ11 splitter 1"]
+        splitter2 [label="RJ11 splitter 2"]
+        modem1    [label="USB modem 1"]
+        modem2    [label="USB modem 2"]
+        hub       [label="USB hub"]
+        rpi       [label="RPi"]
+
+        { rank=same; splitter1; splitter2 }
+        { rank=same; modem1; modem2 }
+
+        splitter1 -> modem1 [label="RJ11"]
+        splitter2 -> modem2 [label="RJ11"]
+        modem1 -> hub
+        modem2 -> hub
+        hub -> rpi
+    }
+
+    scripts  -> ht        [label="SIP / Ethernet"]
+    ht       -> splitter1 [label="RJ11 (in 1)"]
+    ht       -> splitter2 [label="RJ11 (in 2)"]
+    splitter1 -> phone1   [label="RJ11 (out 1)"]
+    splitter2 -> phone2   [label="RJ11 (out 2)"]
+    rpi      -> wifi      [label="TCP", dir=both, style=dashed]
+    wifi     -> app       [label="TCP"]
+
+    { rank=same; ht; wifi }
+}

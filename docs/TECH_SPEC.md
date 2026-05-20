@@ -3,7 +3,7 @@
 ## NCID Protocol
 
 - Plain TCP connection to the configured host and port
-- On connect, the server sends recent call history as `CIDLOG:` lines, then live events as `CID:` lines
+- On connect, the server sends live events as `CID:` lines
 - Line format: `CID: *DATE*04272026*TIME*1432*LINE*-*NMBR*5551234567*MESG*NONE*NAME*JOHN DOE*`
 - Date: `MMDDYYYY`, Time: `HHMM` (24-hour)
 

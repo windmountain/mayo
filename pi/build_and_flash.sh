@@ -16,12 +16,13 @@ cp cloud-init/network-config "$BOOT/network-config"
 touch                        "$BOOT/meta-data"
 
 echo "Copying Python scripts..." >&2
-mkdir -p "$BOOT/mayo/provisioning/templates"
-cp app/*.py                           "$BOOT/mayo/"
-cp provision/provision.py             "$BOOT/mayo/"
-cp provision/__init__.py              "$BOOT/mayo/provisioning/"
-cp provision/app.py                   "$BOOT/mayo/provisioning/"
-cp provision/templates/*.html         "$BOOT/mayo/provisioning/templates/"
+mkdir -p "$BOOT/mayo/onboarding/templates"
+cp app/*.py                         "$BOOT/mayo/"
+cp app/mayo-test-call               "$BOOT/mayo/"
+cp onboard/onboard.py               "$BOOT/mayo/"
+cp onboard/__init__.py              "$BOOT/mayo/onboarding/"
+cp onboard/app.py                   "$BOOT/mayo/onboarding/"
+cp onboard/templates/*.html         "$BOOT/mayo/onboarding/templates/"
 
 echo "Ejecting..." >&2
 diskutil eject "$BOOT"

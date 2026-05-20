@@ -1,0 +1,88 @@
+digraph deployment {
+    rankdir=TB
+    node [shape=box, fontname="Helvetica"]
+    edge [fontname="Helvetica", fontsize=10]
+
+    subgraph cluster_mac {
+        label="Mac Mini"
+        style=rounded
+        app [label="Mayo app"]
+    }
+
+    service [label="phone service", shape=ellipse]
+    phone1  [label="phone 1"]
+    phone2  [label="phone 2"]
+    phone3  [label="phone 3"]
+    phone4  [label="phone 4"]
+    wifi    [label="WiFi network", shape=ellipse]
+
+    subgraph cluster_mayo {
+        label="Mayo box"
+        style=rounded
+
+        // Input ports (top boundary)
+        in1 [label="in 1", shape=circle, width=0.3, fixedsize=true, fontsize=8]
+        in2 [label="in 2", shape=circle, width=0.3, fixedsize=true, fontsize=8]
+        in3 [label="in 3", shape=circle, width=0.3, fixedsize=true, fontsize=8]
+        in4 [label="in 4", shape=circle, width=0.3, fixedsize=true, fontsize=8]
+
+        // Output ports (bottom boundary)
+        out1 [label="out 1", shape=circle, width=0.3, fixedsize=true, fontsize=8]
+        out2 [label="out 2", shape=circle, width=0.3, fixedsize=true, fontsize=8]
+        out3 [label="out 3", shape=circle, width=0.3, fixedsize=true, fontsize=8]
+        out4 [label="out 4", shape=circle, width=0.3, fixedsize=true, fontsize=8]
+
+        splitter1 [label="RJ11 splitter 1"]
+        splitter2 [label="RJ11 splitter 2"]
+        splitter3 [label="RJ11 splitter 3"]
+        splitter4 [label="RJ11 splitter 4"]
+        modem1    [label="USB modem 1"]
+        modem2    [label="USB modem 2"]
+        modem3    [label="USB modem 3"]
+        modem4    [label="USB modem 4"]
+        hub       [label="USB hub"]
+        rpi       [label="RPi"]
+
+        { rank=same; in1; in2; in3; in4 }
+        { rank=same; splitter1; splitter2; splitter3; splitter4 }
+        { rank=same; modem1; modem2; modem3; modem4 }
+        { rank=same; out1; out2; out3; out4 }
+
+        in1 -> splitter1
+        in2 -> splitter2
+        in3 -> splitter3
+        in4 -> splitter4
+
+        splitter1 -> modem1 [label="RJ11"]
+        splitter2 -> modem2 [label="RJ11"]
+        splitter3 -> modem3 [label="RJ11"]
+        splitter4 -> modem4 [label="RJ11"]
+
+        splitter1 -> out1
+        splitter2 -> out2
+        splitter3 -> out3
+        splitter4 -> out4
+
+        modem1 -> hub
+        modem2 -> hub
+        modem3 -> hub
+        modem4 -> hub
+        hub -> rpi
+    }
+
+    service -> in1 [label="line 1"]
+    service -> in2 [label="line 2"]
+    service -> in3 [label="line 3"]
+    service -> in4 [label="line 4"]
+
+    out1 -> phone1
+    out2 -> phone2
+    out3 -> phone3
+    out4 -> phone4
+
+    rpi  -> wifi [label="TCP", dir=both, style=dashed]
+    wifi -> app  [label="TCP"]
+
+    { rank=same; service; wifi }
+    { rank=same; phone1; phone2; phone3; phone4 }
+}
