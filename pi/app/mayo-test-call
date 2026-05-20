@@ -1,0 +1,3 @@
+#!/bin/sh
+# Send a test caller ID record to all connected Mayo clients.
+systemctl kill -s SIGUSR1 mayo

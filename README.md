@@ -2,6 +2,8 @@
 
 Mayo is a macOS menu bar app that displays caller ID from one or more analog phone lines. Each line connects to a Raspberry Pi through a USB voice modem; the Pi decodes the FSK signal and broadcasts structured call records over TCP. The Mac app receives and surfaces those records.
 
+Mayo Server speaks a subset of the NCID protocol — specifically, it sends live `CID:` lines to connected clients and nothing else. It does not send call history (`CIDLOG:`), server notices, or any other NCID message types. See [`docs/NCID_API.html`](docs/NCID_API.html) for the full NCID specification.
+
 Mayo is the client that runs on the Mac. The Pi runs a program called Mayo Server, which decodes the Caller ID info from the phone lines, broadcasts structured call data over a TCP service, and provides an HTTP service for diagnostics and setup.
 
 This README is for two audiences: assemblers configuring and assembling the Raspberry Pi into a box with peripherals.
@@ -39,6 +41,14 @@ systemctl status mayod
 ```
 
 The LED will blink 3 times and go solid green on success, or blink SOS continuously on failure.
+
+To simulate an incoming call without picking up the phone:
+
+```
+sudo mayo-test-call
+```
+
+This broadcasts a test caller ID record to all connected clients.
 ## Raspberry Pi Setup
 
 Configuration is handled by cloud-init — a YAML file that runs once on first boot. This is done by the person preparing the Mayo product, the on-site setup of the box is a separate experience.

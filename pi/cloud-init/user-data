@@ -28,3 +28,5 @@ runcmd:
   - cp /boot/firmware/mayo/provisioning/*.py /home/pi/mayo/provisioning/ || true
   - cp /boot/firmware/mayo/provisioning/templates/*.html /home/pi/mayo/provisioning/templates/ || true
   - chown -R pi:pi /home/pi/mayo
+  - cp /boot/firmware/mayo/mayo-test-call /usr/local/bin/mayo-test-call
+  - chmod +x /usr/local/bin/mayo-test-call
