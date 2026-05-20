@@ -1,6 +1,8 @@
 #!/bin/bash
 set -e
 
+cd "$(dirname "$0")"
+
 BOOT=/Volumes/system-boot
 
 if [ ! -d "$BOOT" ]; then
@@ -14,10 +16,15 @@ cp cloud-init/network-config "$BOOT/network-config"
 touch                        "$BOOT/meta-data"
 
 echo "Copying Python scripts..." >&2
-mkdir -p "$BOOT/mayo"
-cp app/*.py "$BOOT/mayo/"
+mkdir -p "$BOOT/mayo/provisioning/templates"
+cp app/*.py                           "$BOOT/mayo/"
+cp provision/provision.py             "$BOOT/mayo/"
+cp provision/__init__.py              "$BOOT/mayo/provisioning/"
+cp provision/app.py                   "$BOOT/mayo/provisioning/"
+cp provision/templates/*.html         "$BOOT/mayo/provisioning/templates/"
 
 echo "Ejecting..." >&2
 diskutil eject "$BOOT"
 
 echo "Done. Insert the SD card into the Pi and power on." >&2
+

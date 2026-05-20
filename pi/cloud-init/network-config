@@ -1,8 +1,5 @@
 version: 2
-wifis:
-  wlan0:
+ethernets:
+  eth0:
     dhcp4: true
     optional: true
-    access-points:
-      "my home network":  # replace with your WiFi SSID
-        password: "my home network passsword"

@@ -2,14 +2,14 @@
 
 hostname: mayo
 
-timezone: America/Chicago  # change to your timezone
+timezone: America/Chicago
 
 ssh_pwauth: true
 
 chpasswd:
   users:
     - name: pi
-      password: stupidhardcodedpasswordbesuretochangethis
+      password: needtogetridofthis
       type: text
   expire: false
 
@@ -22,45 +22,9 @@ users:
     shell: /bin/bash
     lock_passwd: false
 
-write_files:
-  - path: /etc/udev/rules.d/99-mayo.rules
-    owner: root:root
-    permissions: '0644'
-    content: |
-      SUBSYSTEM=="tty", SUBSYSTEMS=="usb", KERNEL=="ttyACM*", SYMLINK+="mayo-modem"
-      SUBSYSTEM=="tty", SUBSYSTEMS=="usb", KERNEL=="ttyUSB*", SYMLINK+="mayo-modem"
-      SUBSYSTEM=="leds", KERNEL=="ACT", ACTION=="add", RUN+="/bin/chmod a+w /sys/class/leds/ACT/brightness /sys/class/leds/ACT/trigger"
-
-  - path: /etc/systemd/system/mayo.service
-    owner: root:root
-    permissions: '0644'
-    content: |
-      [Unit]
-      Description=Mayo caller ID orchestration
-      After=network.target
-
-      [Service]
-      ExecStart=/usr/bin/python3 /home/pi/mayo/orchestrate.py
-      User=pi
-      Restart=always
-      RestartSec=5
-      StandardOutput=null
-      StandardError=journal
-
-      [Install]
-      WantedBy=multi-user.target
-
 runcmd:
-  # The Pi has no RTC — wait for NTP sync before running apt or nothing will install
-  - systemctl restart systemd-timesyncd
-  - timeout 120 bash -c 'until timedatectl show --property=NTPSynchronized --value 2>/dev/null | grep -q yes; do sleep 2; done'
-  # Install apt packages
-  - apt-get update
-  - DEBIAN_FRONTEND=noninteractive apt-get install -y python3-pip python3-numpy python3-usb libusb-1.0-0 libportaudio2
-  - pip3 install --break-system-packages sounddevice
-  # Copy scripts from the boot partition
-  - mkdir -p /home/pi/mayo
-  - cp /boot/firmware/mayo/*.py /home/pi/mayo/
+  - mkdir -p /home/pi/mayo/provisioning/templates
+  - cp /boot/firmware/mayo/*.py /home/pi/mayo/ || true
+  - cp /boot/firmware/mayo/provisioning/*.py /home/pi/mayo/provisioning/ || true
+  - cp /boot/firmware/mayo/provisioning/templates/*.html /home/pi/mayo/provisioning/templates/ || true
   - chown -R pi:pi /home/pi/mayo
-  # Enable the orchestration service
-  - systemctl enable mayo

@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Mayo Setup</title>
+  <style>
+    body {
+      font-family: system-ui, sans-serif;
+      max-width: 400px;
+      margin: 60px auto;
+      padding: 0 20px;
+    }
+    h1 { font-size: 1.4rem; margin-bottom: 8px; }
+    p  { color: #555; margin-bottom: 24px; }
+    label { display: block; margin-bottom: 16px; font-size: 0.9rem; }
+    input {
+      display: block;
+      width: 100%;
+      margin-top: 4px;
+      padding: 10px;
+      font-size: 1rem;
+      border: 1px solid #ccc;
+      border-radius: 6px;
+      box-sizing: border-box;
+    }
+    button {
+      width: 100%;
+      padding: 12px;
+      margin-top: 8px;
+      background: #000;
+      color: #fff;
+      border: none;
+      border-radius: 6px;
+      font-size: 1rem;
+      cursor: pointer;
+    }
+  </style>
+</head>
+<body>
+  <h1>Mayo Setup</h1>
+  <p>Enter your WiFi credentials. The device will reboot and connect automatically.</p>
+  <form method="post">
+    <label>Network name (SSID)
+      <input type="text" name="ssid"
+             autocomplete="off" autocorrect="off"
+             autocapitalize="none" spellcheck="false" required>
+    </label>
+    <label>Password
+      <input type="password" name="password">
+    </label>
+    <button type="submit">Save and restart</button>
+  </form>
+</body>
+</html>
