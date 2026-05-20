@@ -10,8 +10,15 @@ if [ ! -d "$BOOT" ]; then
   exit 1
 fi
 
+read -r -s -p "SSH password for pi user: " pi_password; echo
+python3 -c "
+import sys
+src = open('cloud-init/user-data').read()
+open('/tmp/mayo-user-data', 'w').write(src.replace('__PI_PASSWORD__', sys.argv[1]))
+" "$pi_password"
+
 echo "Copying cloud-init config..." >&2
-cp cloud-init/user-data      "$BOOT/user-data"
+cp /tmp/mayo-user-data       "$BOOT/user-data"
 cp cloud-init/network-config "$BOOT/network-config"
 touch                        "$BOOT/meta-data"
 

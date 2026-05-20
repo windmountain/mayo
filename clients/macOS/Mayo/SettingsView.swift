@@ -28,7 +28,7 @@ struct SettingsView: View {
                     .font(.callout)
                     .foregroundStyle(.secondary)
             }
-            Section("NCID Server") {
+            Section("Mayo Server") {
                 TextField("Host", text: $host)
                 TextField("Port", text: $port)
             }

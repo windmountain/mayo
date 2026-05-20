@@ -9,7 +9,7 @@ ssh_pwauth: true
 chpasswd:
   users:
     - name: pi
-      password: firstlady
+      password: __PI_PASSWORD__
       type: text
   expire: false
 
