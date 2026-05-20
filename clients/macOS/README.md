@@ -39,4 +39,4 @@ When prompted, make sure "Copy items if needed" is **unchecked** so Xcode refere
 - Hit **⌘R** — the app will appear in your menu bar with no dock icon
 - To stop it, use the Quit option in the app menu or stop it in Xcode
 - `print()` output appears in Xcode's console pane
-- Mayo connects to the NCID server on launch and retries every 5 seconds on failure, so the UI can be tested without the Pi present
+- Mayo connects to the Mayo Server on launch and retries every 5 seconds on failure, so the UI can be tested without the Pi present

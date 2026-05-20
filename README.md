@@ -2,92 +2,14 @@
 
 Mayo is a macOS menu bar app that displays caller ID from one or more analog phone lines. Each line connects to a Raspberry Pi through a USB voice modem; the Pi decodes the FSK signal and broadcasts structured call records over TCP. The Mac app receives and surfaces those records.
 
-Mayo Server speaks a subset of the NCID protocol — specifically, it sends live `CID:` lines to connected clients and nothing else. It does not send call history (`CIDLOG:`), server notices, or any other NCID message types. See [`docs/NCID_API.html`](docs/NCID_API.html) for the full NCID specification.
+Mayo Server speaks a subset of the NCID protocol — live `CID:` lines to connected clients and nothing else. It does not send call history (`CIDLOG`) because it does not call data.
 
-Mayo is the client that runs on the Mac. The Pi runs a program called Mayo Server, which decodes the Caller ID info from the phone lines, broadcasts structured call data over a TCP service, and provides an HTTP service for diagnostics and setup.
+Mayo is the client that runs on the Mac. The Pi runs a program called Mayo Server, which decodes the caller ID from the phone lines and broadcasts structured call data over TCP.
 
-This README is for two audiences: assemblers configuring and assembling the Raspberry Pi into a box with peripherals.
+## Building and flashing the Pi
 
-## Assembly
-
-### Flash the SD Card
-
-1. Download and open **Raspberry Pi Imager**
-2. Choose **Raspberry Pi OS Lite (64-bit)** as the OS
-3. Under OS Customization, set a username (`pi`) and enable SSH
-4. Flash to your SD card
-
-### Apply the cloud-init Config
-
-After flashing, the SD card will have a `bootfs` volume mounted on your Mac. Copy the config files onto it:
-
-```
-cp pi/user-data /Volumes/bootfs/user-data
-cp pi/network-config /Volumes/bootfs/network-config
-```
-
----
-### First Boot
-
-Insert the SD card, plug in the USB modem via an OTG adapter, and power on the Pi. On first boot, cloud-init will install ncidlite, write the modem config, and start the `ncidd` service. This takes a few minutes.
-
-### Verify
-
-SSH in and check that the daemon is running:
-
-```
-ssh pi@mayo.local
-systemctl status mayod
-```
-
-The LED will blink 3 times and go solid green on success, or blink SOS continuously on failure.
-
-To simulate an incoming call without picking up the phone:
-
-```
-sudo mayo-test-call
-```
-
-This broadcasts a test caller ID record to all connected clients.
-## Raspberry Pi Setup
-
-Configuration is handled by cloud-init — a YAML file that runs once on first boot. This is done by the person preparing the Mayo product, the on-site setup of the box is a separate experience.
-
-
-
-***********
-DOUBLE CHECK BELOW STEPS FOR ACCORDANCE WITH PRODUCT_SPEC
-***********
-
-
-
-
-Before copying, edit both files to fill in your SSH public key, WiFi name, and WiFi password.
-
-
-### Tighten the Modem udev Rule (Recommended)
-
-The default udev rule in `pi/user-data` matches any USB serial device, which works fine when only the modem is connected. Once you have the modem in hand, lock it down to that specific device:
-
-1. SSH into the Pi and run `lsusb`:
-   ```
-   Bus 001 Device 003: ID 0572:1340 Conexant Systems, Inc.
-   ```
-
-2. Edit the rule in `pi/user-data`, replacing the two broad lines with one specific one:
-   ```
-   SUBSYSTEM=="tty", SUBSYSTEMS=="usb", ATTRS{idVendor}=="0572", ATTRS{idProduct}=="1340", SYMLINK+="mayo-modem"
-   ```
-   Use the vendor and product IDs from your `lsusb` output.
-
-3. Apply it on the Pi without reflashing:
-   ```
-   sudo nano /etc/udev/rules.d/99-mayo-modem.rules
-   sudo udevadm control --reload-rules && sudo udevadm trigger
-   ```
-
----
+See [`pi/build/README.md`](pi/build/README.md) for step-by-step instructions: building the image, flashing it, copying scripts, and first-boot onboarding.
 
 ## macOS App
 
-Source and build instructions are in [`clients/macOS/`](clients/macOS/README.md).
+Source and build instructions are in [`clients/macOS/README.md`](clients/macOS/README.md).

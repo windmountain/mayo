@@ -102,7 +102,11 @@ def _listen(ser: serial.Serial):
         if not line:
             continue
 
-        print(f"< {line}", file=sys.stderr)
+        field = line.partition("=")[0].strip().upper()
+        if field in ("NMBR", "NUMBER", "NDID", "NAME"):
+            print(f"< {field}=*REDACTED*", file=sys.stderr)
+        else:
+            print(f"< {line}", file=sys.stderr)
 
         if line == "RING":
             # Emit any collected CID fields whenever a RING follows them.

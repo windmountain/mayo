@@ -59,7 +59,7 @@ After rebooting, the LED blinks the IP address. SSH in with:
 ssh pi@mayo.local
 ```
 
-Default password: `needtogetridofthis` (set in `pi/cloud-init/user-data` — change it before flashing if needed).
+You'll be prompted for an SSH password when you run `build_and_flash.sh` — use whatever you entered there to log in.
 
 ---
 

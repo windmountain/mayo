@@ -164,7 +164,7 @@ def decoder_loop(server: CallerIDServer):
             continue
 
         if "number" in data:
-            log(f"Caller ID decoded: {data.get('name', '')}  {data['number']}")
+            log("Caller ID received.")
             server.broadcast(data)
 
 
@@ -183,7 +183,7 @@ TEST_CALL = {"number": "5550000000", "name": "TEST CALLER"}
 def _install_test_signal(server: "CallerIDServer"):
     def handler(sig, frame):
         record = {"timestamp": datetime.now().isoformat(timespec="seconds"), **TEST_CALL}
-        log(f"Test call injected: {record['name']}  {record['number']}")
+        log("Test call injected.")
         server.broadcast(record)
     signal.signal(signal.SIGUSR1, handler)
 
