@@ -2,20 +2,17 @@ import SwiftUI
 
 struct ContentView: View {
     @EnvironmentObject var client: NCIDClient
-    @Environment(\.openSettings) private var openSettings
-    @FocusState private var focusedCallID: UUID?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             if client.recentCalls.isEmpty {
                 Text("No calls yet")
-                    .foregroundStyle(.secondary)
+                    .foregroundColor(.secondary)
                     .padding()
                     .frame(maxWidth: .infinity, alignment: .center)
             } else {
                 ForEach(Array(client.recentCalls.enumerated()), id: \.element.id) { index, call in
                     CallRow(call: call)
-                        .focused($focusedCallID, equals: call.id)
                     if index < client.recentCalls.count - 1 {
                         Divider().padding(.horizontal, 8)
                     }
@@ -30,22 +27,22 @@ struct ContentView: View {
                     .frame(width: 6, height: 6)
                 Text(client.isConnected ? "Connected" : "Disconnected")
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundColor(.secondary)
                 Spacer()
                 Button("Settings") {
                     NSApp.activate(ignoringOtherApps: true)
-                    openSettings()
+                    (NSApp.delegate as? AppDelegate)?.openSettings()
                 }
                 .font(.caption)
                 .buttonStyle(.plain)
-                .foregroundStyle(.secondary)
+                .foregroundColor(.secondary)
                 Text("·")
                     .font(.caption)
-                    .foregroundStyle(.tertiary)
+                    .foregroundColor(Color(NSColor.tertiaryLabelColor))
                 Button("Quit") { NSApplication.shared.terminate(nil) }
                     .font(.caption)
                     .buttonStyle(.plain)
-                    .foregroundStyle(.secondary)
+                    .foregroundColor(.secondary)
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 7)
@@ -53,7 +50,6 @@ struct ContentView: View {
         .frame(width: 280)
         .onAppear {
             client.stopCallAnimation()
-            focusedCallID = client.recentCalls.first?.id
         }
     }
 }
@@ -83,17 +79,17 @@ struct CallRow: View {
                         .lineLimit(1)
                     Text(call.number)
                         .font(.system(size: 12))
-                        .foregroundStyle(.secondary)
+                        .foregroundColor(.secondary)
                 }
                 Spacer()
                 if copied {
                     Text("Copied")
                         .font(.system(size: 11))
-                        .foregroundStyle(.green)
+                        .foregroundColor(.green)
                 } else {
                     Text(timeString)
                         .font(.system(size: 11))
-                        .foregroundStyle(.tertiary)
+                        .foregroundColor(Color(NSColor.tertiaryLabelColor))
                 }
             }
             .padding(.horizontal, 12)

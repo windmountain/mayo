@@ -15,7 +15,7 @@ The Swift source files are in `clients/macOS/`. You'll create an Xcode project t
 
 ## Configure the Target
 
-**Deployment target:** In the project navigator, click the target → General → set "Minimum Deployments" to **macOS 13.0** (required for `MenuBarExtra`)
+**Deployment target:** In the project navigator, click the target → General → set "Minimum Deployments" to **macOS 11.0**
 
 **Hide dock icon:** Target → Info tab → add a row:
 - Key: `Application is agent (UIElement)`
